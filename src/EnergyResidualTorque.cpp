@@ -118,16 +118,17 @@ void EnergyResidualTorque::energy_residual_computation(mc_control::MCGlobalContr
 
   Eigen::VectorXd qdot(jointNumber);
   rbd::paramToVector(realRobot.alpha(), qdot);
- 
+
   forwardDynamics.computeC(realRobot.mb(), realRobot.mbc());
   forwardDynamics.computeH(realRobot.mb(), realRobot.mbc());
   auto coriolisMatrix = coriolis->coriolis(realRobot.mb(), realRobot.mbc());
   auto coriolisGravityTerm = forwardDynamics.C();
-  auto negative_gravity = coriolisMatrix*qdot - coriolisGravityTerm;
+  auto negative_gravity = coriolisMatrix * qdot - coriolisGravityTerm;
   auto inertiaMatrix = forwardDynamics.H() - forwardDynamics.HIr();
-  double t_kinetic = 0.5 * qdot.transpose() * inertiaMatrix * qdot;
+  t_kinetic = 0.5 * qdot.transpose() * inertiaMatrix * qdot;
+  energy_input = qdot.transpose() * (tau_m + negative_gravity) + residual;
 
-  integralTerm += (qdot.transpose()*(tau_m + negative_gravity) + residual) * ctl.timestep();
+  integralTerm += energy_input * ctl.timestep();
   residual = ko * (t_kinetic - integralTerm - tzero);
 
   if(!ctl.controller().datastore().has("energy_residual"))
@@ -145,47 +146,58 @@ void EnergyResidualTorque::addGui(mc_control::MCGlobalController & controller)
   auto & ctl = static_cast<mc_control::MCGlobalController &>(controller);
 
   ctl.controller().gui()->addElement({"Plugins", "EnergyResidualTorque"},
-  mc_rtc::gui::NumberInput(
-      "Gain", [this]() { return this->ko; },
-      [this](double gain)
-      {
-      this->integralTerm = 0.0;
-      this->residual = 0.0;
-      this->ko = gain;
-      }),
-      mc_rtc::gui::Button("Add plot", [this]() { return activate_plot_ = true; }),
-    // Add checkbox to activate the collision stop
-    mc_rtc::gui::Checkbox("Collision stop", collision_stop_activated_),
-    mc_rtc::gui::Checkbox("Verbose", activate_verbose), 
-    // Add Threshold offset input
-    mc_rtc::gui::NumberInput("Threshold offset", [this](){return this->threshold_offset_;},
-        [this](double offset)
-      { 
-        threshold_offset_ = offset;
-        lpf_threshold_.setOffset(threshold_offset_); 
-      }),
-    // Add Threshold filtering input
-    mc_rtc::gui::NumberInput("Threshold filtering", [this](){return this->threshold_filtering_;},
-        [this](double filtering)
-      { 
-        threshold_filtering_ = filtering;
-        lpf_threshold_.setFiltering(threshold_filtering_); 
-      })       
-    );
-
+                                     mc_rtc::gui::NumberInput(
+                                         "Gain", [this]() { return this->ko; },
+                                         [this](double gain)
+                                         {
+                                           this->integralTerm = 0.0;
+                                           this->residual = 0.0;
+                                           this->ko = gain;
+                                         }),
+                                     mc_rtc::gui::Button("Add plot", [this]() { return activate_plot_ = true; }),
+                                     // Add checkbox to activate the collision stop
+                                     mc_rtc::gui::Checkbox("Collision stop", collision_stop_activated_),
+                                     mc_rtc::gui::Checkbox("Verbose", activate_verbose),
+                                     // Add Threshold offset input
+                                     mc_rtc::gui::NumberInput(
+                                         "Threshold offset", [this]() { return this->threshold_offset_; },
+                                         [this](double offset)
+                                         {
+                                           threshold_offset_ = offset;
+                                           lpf_threshold_.setOffset(threshold_offset_);
+                                         }),
+                                     // Add Threshold filtering input
+                                     mc_rtc::gui::NumberInput(
+                                         "Threshold filtering", [this]() { return this->threshold_filtering_; },
+                                         [this](double filtering)
+                                         {
+                                           threshold_filtering_ = filtering;
+                                           lpf_threshold_.setFiltering(threshold_filtering_);
+                                         }));
 }
 
 void EnergyResidualTorque::addLog(mc_control::MCGlobalController & controller)
 {
   auto & ctl = static_cast<mc_control::MCGlobalController &>(controller);
 
-  ctl.controller().logger().addLogEntry("EnergyResidualTorque_residual", [this]() -> const double & { return residual; });
-  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_high", [this]() -> const double & { return residual_high_; });
-  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_low", [this]() -> const double & { return residual_low_; });
-  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_offset", [this]() -> const double & { return threshold_offset_; });
-  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_filtering", [this]() -> const double & { return threshold_filtering_; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_residual",
+                                        [this]() -> const double & { return residual; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_high",
+                                        [this]() -> const double & { return residual_high_; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_low",
+                                        [this]() -> const double & { return residual_low_; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_offset",
+                                        [this]() -> const double & { return threshold_offset_; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_threshold_filtering",
+                                        [this]() -> const double & { return threshold_filtering_; });
   ctl.controller().logger().addLogEntry("EnergyResidualTorque_ko", [this]() -> const double & { return ko; });
-  ctl.controller().logger().addLogEntry("EnergyResidualTorque_obstacleDetected", [this]() -> const bool & { return obstacle_detected_; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_obstacleDetected",
+                                        [this]() -> const bool & { return obstacle_detected_; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_energy_input",
+                                        [this]() -> const double & { return energy_input; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_t_kinetic",
+                                        [this]() -> const double & { return t_kinetic; });
+  ctl.controller().logger().addLogEntry("EnergyResidualTorque_tzero", [this]() -> const double & { return tzero; });
 }
 
 void EnergyResidualTorque::addPlot(mc_control::MCGlobalController & controller)
@@ -193,13 +205,13 @@ void EnergyResidualTorque::addPlot(mc_control::MCGlobalController & controller)
   auto & ctl = static_cast<mc_control::MCGlobalController &>(controller);
   auto & gui = *ctl.controller().gui();
 
-  gui.addPlot(
-    "EnergyResidualTorque",
-    mc_rtc::gui::plot::X("t", [this]() { return counter_; }),
-    mc_rtc::gui::plot::Y("Residual", [this]() { return residual; }, mc_rtc::gui::Color::Red),
-    mc_rtc::gui::plot::Y("Threshold high", [this]() { return residual_high_; }, mc_rtc::gui::Color::Green),
-    mc_rtc::gui::plot::Y("Threshold low", [this]() { return residual_low_; }, mc_rtc::gui::Color::Blue)
-  );
+  gui.addPlot("EnergyResidualTorque", mc_rtc::gui::plot::X("t", [this]() { return counter_; }),
+              mc_rtc::gui::plot::Y(
+                  "Residual", [this]() { return residual; }, mc_rtc::gui::Color::Red),
+              mc_rtc::gui::plot::Y(
+                  "Threshold high", [this]() { return residual_high_; }, mc_rtc::gui::Color::Green),
+              mc_rtc::gui::plot::Y(
+                  "Threshold low", [this]() { return residual_low_; }, mc_rtc::gui::Color::Blue));
 }
 
 } // namespace mc_plugin

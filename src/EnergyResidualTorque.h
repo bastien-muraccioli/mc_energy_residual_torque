@@ -48,6 +48,8 @@ private:
   double integralTerm;
   double tzero; // kinetic energy init
   double residual;
+  double energy_input;
+  double t_kinetic;
 
   LpfThreshold lpf_threshold_;
   double threshold_offset_;
